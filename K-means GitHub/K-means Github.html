@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>患者心血管风险分群与风险评估系统</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .cluster-card { transition: all 0.3s; }
+        .cluster-card:hover { transform: translateY(-5px); box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+        .risk-high { background: #fee2e2; border-left: 4px solid #ef4444; }
+        .risk-medium { background: #fef3c7; border-left: 4px solid #f59e0b; }
+        .risk-low { background: #d1fae5; border-left: 4px solid #10b981; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <nav class="bg-blue-600 text-white p-4 shadow-lg">
+        <h1 class="text-2xl font-bold text-center">🏥 患者心血管风险分群与风险评估系统</h1>
+        <p class="text-center">基于K-Means无监督学习的心血管疾病与代谢综合征风险筛查</p>
+    </nav>
+
+    <div class="container mx-auto p-6 max-w-6xl">
+        <div id="loading" style="text-align: center; padding: 60px; color: #999;">⏳ 数据加载中...</div>
+        
+        <section id="results">
+            <div class="grid grid-cols-4 gap-4 mb-6" id="statsCards"></div>
+            
+            <div class="grid grid-cols-2 gap-6 mb-6">
+                <div class="bg-white rounded-xl shadow-md p-4">
+                    <h3 class="font-bold mb-2">PCA聚类散点图</h3>
+                    <div id="scatterChart" style="height: 400px;"></div>
+                </div>
+                <div class="bg-white rounded-xl shadow-md p-4">
+                    <h3 class="font-bold mb-2">群体人数分布</h3>
+                    <div id="barChart" style="height: 400px;"></div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-md p-6 mb-6">
+                <h3 class="font-bold mb-4 text-lg">📊 各群体特征画像</h3>
+                <div id="clusterDetails" class="grid grid-cols-3 gap-4"></div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-md p-6 mb-6">
+                <h3 class="font-bold mb-4 text-lg">👥 患者分群明细</h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-gray-100">
+                            <tr>
+                                <th class="p-3 border">患者ID</th>
+                                <th class="p-3 border">年龄</th>
+                                <th class="p-3 border">收缩压</th>
+                                <th class="p-3 border">血糖</th>
+                                <th class="p-3 border">BMI</th>
+                                <th class="p-3 border">所属群体</th>
+                                <th class="p-3 border">群体特征</th>
+                                <th class="p-3 border">风险等级</th>
+                            </tr>
+                        </thead>
+                        <tbody id="patientTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div style="max-width: 1200px; margin: 40px auto; padding: 20px; 
+                background: #f8f9fa; border-radius: 8px; 
+                font-size: 12px; color: #999; line-height: 1.8;">
+        <p><strong>数据说明：</strong></p>
+        <p>本系统使用的医学指标包括：年龄、收缩压、舒张压、心率、空腹血糖、体重指数（BMI）、总胆固醇。</p>
+        <p style="margin-top: 10px;"><strong>风险判断参考标准（简化版，仅供算法演示）：</strong></p>
+        <p style="margin-top: 8px;"><strong>一、单项指标异常标准</strong></p>
+        <ul style="margin: 5px 0; padding-left: 20px;">
+            <li>收缩压 ≥140mmHg 或 舒张压 ≥90mmHg：参考《中国高血压防治指南》</li>
+            <li>空腹血糖 ≥126mg/dL：参考美国糖尿病协会（ADA）标准</li>
+            <li>BMI ≥28：参考《中国成人超重和肥胖预防控制指南》</li>
+            <li>总胆固醇 ≥240mg/dL：参考《中国成人血脂异常防治指南》</li>
+            <li>心率 >100次/分：临床常规标准</li>
+            <li>年龄 >60岁：心血管风险因素（临床共识）</li>
+        </ul>
+        <p style="margin-top: 8px;"><strong>二、群体风险等级划分标准（本系统使用）</strong></p>
+        <ul style="margin: 5px 0; padding-left: 20px;">
+            <li><strong>高风险：</strong>群体综合指标标准化均值 > 0.5，或多项指标异常（≥2项超标）</li>
+            <li><strong>中风险：</strong>群体综合指标标准化均值 -0.3 ~ 0.5，或1-2项指标异常</li>
+            <li><strong>低风险：</strong>群体综合指标标准化均值 < -0.3，各项指标基本正常</li>
+        </ul>
+        <p style="margin-left: 20px; color: #b0b0b0;">
+            注：综合指标均值 = 该群体在标准化空间中的中心点平均值，反映群体整体偏离正常水平的程度。
+        </p>
+        <p style="margin-top: 15px; color: #b0b0b0;">
+            <strong>免责声明：</strong>本系统为K-Means无监督学习算法演示项目，使用的风险判断标准为简化版，仅用于教学和研究目的。
+            不构成医学诊断或治疗建议，实际医疗决策请咨询专业医师，并参考最新版权威临床指南。
+        </p>
+    </div>
+
+    <script>
+        fetch('data.json')
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('loading').style.display = 'none';
+                renderStatsCards(data);
+                renderScatterChart(data);
+                renderBarChart(data);
+                renderClusterDetails(data);
+                renderPatientTable(data);
+            })
+            .catch(error => {
+                console.error('加载失败:', error);
+                document.getElementById('loading').innerHTML = '❌ 数据加载失败，请检查 data.json 是否存在';
+            });
+
+        function renderStatsCards(data) {
+            const stats = data.cluster_stats;
+            const total = stats.reduce((sum, s) => sum + s.patient_count, 0);
+            const highRisk = stats.filter(s => s.risk_level === '高风险').reduce((sum, s) => sum + s.patient_count, 0);
+            
+            const cards = [
+                { title: '总患者数', value: total, color: 'blue' },
+                { title: '分群数量', value: data.best_k, color: 'purple' },
+                { title: '高风险人数', value: highRisk, color: 'red' },
+                { title: '中低风险人数', value: total - highRisk, color: 'green' }
+            ];
+            
+            document.getElementById('statsCards').innerHTML = cards.map(card => `
+                <div class="bg-white rounded-xl shadow-md p-4 border-t-4 border-${card.color}-500">
+                    <p class="text-gray-500 text-sm">${card.title}</p>
+                    <p class="text-3xl font-bold text-${card.color}-600">${card.value}</p>
+                </div>
+            `).join('');
+        }
+
+        function renderScatterChart(data) {
+            const chart = echarts.init(document.getElementById('scatterChart'));
+            const series = [];
+            const colors = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7', '#DDA0DD', '#98D8C8'];
+            
+            for (let i = 0; i < data.best_k; i++) {
+                const groupData = data.patients
+                    .filter(p => p.cluster === i)
+                    .map(p => [p.pca1, p.pca2, p.patient_id]);
+                
+                series.push({
+                    name: `群体${i}`,
+                    type: 'scatter',
+                    data: groupData,
+                    symbolSize: 10,
+                    itemStyle: { color: colors[i % colors.length] }
+                });
+            }
+            
+            chart.setOption({
+                tooltip: {
+                    formatter: function(params) {
+                        return `患者: ${params.data[2]}<br>PC1: ${params.data[0].toFixed(2)}<br>PC2: ${params.data[1].toFixed(2)}`;
+                    }
+                },
+                legend: { data: series.map(s => s.name) },
+                xAxis: { name: 'PC1', type: 'value' },
+                yAxis: { name: 'PC2', type: 'value' },
+                series: series
+            });
+        }
+
+        function renderBarChart(data) {
+            const chart = echarts.init(document.getElementById('barChart'));
+            
+            chart.setOption({
+                xAxis: {
+                    type: 'category',
+                    data: data.cluster_stats.map(s => `群体${s.cluster_id}`)
+                },
+                yAxis: { type: 'value', name: '人数' },
+                series: [{
+                    type: 'bar',
+                    data: data.cluster_stats.map((s, i) => ({
+                        value: s.patient_count,
+                        itemStyle: { color: ['#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7', '#DDA0DD', '#98D8C8'][i] }
+                    }))
+                }]
+            });
+        }
+
+        function renderClusterDetails(data) {
+            const container = document.getElementById('clusterDetails');
+            
+            container.innerHTML = data.cluster_stats.map(stat => {
+                const riskClass = stat.risk_level === '高风险' ? 'risk-high' : 
+                                 (stat.risk_level === '中风险' ? 'risk-medium' : 'risk-low');
+                
+                const riskColors = {
+                    '高风险': '#ef4444',
+                    '中风险': '#f59e0b',
+                    '低风险': '#10b981'
+                };
+                const riskColor = riskColors[stat.risk_level] || '#666';
+
+                return `
+                    <div class="cluster-card ${riskClass} rounded-lg p-4">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                            <h4 class="font-bold text-lg">群体 ${stat.cluster_id}</h4>
+                            <span style="background: ${riskColor}; color: white; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: bold;">
+                                ${stat.risk_level}
+                            </span>
+                        </div>
+                        
+                        <div style="font-size: 14px; color: #555; margin-bottom: 12px; padding: 10px; background: rgba(0,0,0,0.05); border-radius: 8px; line-height: 1.5;">
+                            ${stat.cluster_type || '暂无特征描述'}
+                        </div>
+
+                        <p class="text-sm">人数: ${stat.patient_count} 人</p>
+                        <p class="text-sm">平均年龄: ${stat.avg_age} 岁</p>
+                        <p class="text-sm">平均血糖: ${stat.avg_blood_sugar}</p>
+                        <p class="text-sm">平均BMI: ${stat.avg_bmi}</p>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderPatientTable(data) {
+            const tbody = document.getElementById('patientTable');
+            const riskColors = { '高风险': 'text-red-600 font-bold', '中风险': 'text-yellow-600', '低风险': 'text-green-600' };
+            
+            tbody.innerHTML = data.patients.slice(0, 50).map(p => `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="p-3 border">${p.patient_id}</td>
+                    <td class="p-3 border">${p.age}</td>
+                    <td class="p-3 border">${p.systolic_bp}</td>
+                    <td class="p-3 border">${p.blood_sugar}</td>
+                    <td class="p-3 border">${p.bmi}</td>
+                    <td class="p-3 border"><span class="px-2 py-1 rounded bg-blue-100 text-blue-800">群体${p.cluster}</span></td>
+                    <td class="p-3 border" style="font-size: 12px; color: #666;">${p.cluster_type || '-'}</td>
+                    <td class="p-3 border ${riskColors[p.risk_level] || ''}">${p.risk_level}</td>
+                </tr>
+            `).join('');
+        }
+    </script>
+</body>
+</html>
